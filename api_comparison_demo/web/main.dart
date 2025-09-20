@@ -1,8 +1,7 @@
 import 'dart:html';
-import 'dart:math';
-import '../lib/services/rest_api_service.dart';
-import '../lib/services/graphql_service.dart';
-import '../lib/models/product.dart';
+import 'lib/services/rest_api_service.dart';
+import 'lib/services/graphql_service.dart';
+import 'lib/models/product.dart';
 
 class ApiComparisonDemo {
   final RestApiService restService = RestApiService();
@@ -14,6 +13,9 @@ class ApiComparisonDemo {
     'restDataSize': 0,
     'graphqlDataSize': 0,
   };
+
+  RestResponse? lastRestResponse;
+  GraphQLResponse? lastGraphQLResponse;
 
   void init() {
     _setupEventListeners();
@@ -28,156 +30,298 @@ class ApiComparisonDemo {
   }
 
   void _displayWelcomeMessage() {
-    querySelector('#rest-results')?.innerHtml = '''
-      <div style="text-align: center; padding: 2rem; color: #666;">
-        <p>Haz clic en "Cargar con REST API" para ver productos usando REST</p>
-        <p>La API REST tradicional obtiene toda la información del producto</p>
-      </div>
-    ''';
+    _setTextContent('#rest-results', '''
+      📡 REST API Demo
+      
+      Haz clic en "Cargar con REST API" para ver productos usando REST
+      
+      La API REST tradicional obtiene toda la información del producto en cada petición.
+      Utiliza endpoints fijos que devuelven una estructura de datos predefinida.
+    ''');
     
-    querySelector('#graphql-results')?.innerHtml = '''
-      <div style="text-align: center; padding: 2rem; color: #666;">
-        <p>Haz clic en "Cargar con GraphQL" para ver productos usando GraphQL</p>
-        <p>GraphQL permite seleccionar solo los campos necesarios</p>
-      </div>
-    ''';
+    _setTextContent('#graphql-results', '''
+      🔍 GraphQL Demo
+      
+      Haz clic en "Cargar con GraphQL" para ver productos usando GraphQL
+      
+      GraphQL permite seleccionar exactamente los campos que necesitas,
+      reduciendo la transferencia de datos y mejorando el rendimiento.
+    ''');
   }
 
-  void loadRestData() async {
+  void _setTextContent(String selector, String content) {
+    final element = querySelector(selector);
+    if (element != null) {
+      element.text = content;
+      element.style.whiteSpace = 'pre-line';
+      element.style.textAlign = 'center';
+      element.style.padding = '2rem';
+      element.style.color = '#666';
+    }
+  }
+
+  Future<void> loadRestData() async {
     _showLoading('rest');
     final startTime = DateTime.now().millisecondsSinceEpoch;
     
     try {
-      final products = await restService.getProducts();
+      final response = await restService.getProducts();
       final endTime = DateTime.now().millisecondsSinceEpoch;
       
+      lastRestResponse = response;
       performanceMetrics['restResponseTime'] = endTime - startTime;
-      performanceMetrics['restDataSize'] = _calculateDataSize(products);
+      performanceMetrics['restDataSize'] = response.responseSize;
       
       _hideLoading('rest');
-      _displayRestResults(products);
+      _displayRestResults(response);
       _updatePerformanceMetrics();
     } catch (e) {
       _hideLoading('rest');
-      _displayError('rest', 'Error cargando con REST API: \$e');
+      _displayError('rest', 'Error cargando con REST API: $e');
     }
   }
 
-  void loadGraphQLData() async {
+  Future<void> loadGraphQLData() async {
     _showLoading('graphql');
     final startTime = DateTime.now().millisecondsSinceEpoch;
     
     try {
-      // Simulate GraphQL field selection - only requesting specific fields
-      final query = graphqlService.generateQuery(['id', 'title', 'price', 'category']);
-      final products = await graphqlService.getProductsWithQuery(query);
+      // Request only specific fields to demonstrate GraphQL advantages
+      final query = graphqlService.generateQuery(['id', 'title', 'description']);
+      final response = await graphqlService.getProductsWithQuery(query);
       final endTime = DateTime.now().millisecondsSinceEpoch;
       
+      lastGraphQLResponse = response;
       performanceMetrics['graphqlResponseTime'] = endTime - startTime;
-      performanceMetrics['graphqlDataSize'] = _calculateDataSize(products);
+      performanceMetrics['graphqlDataSize'] = response.responseSize;
       
       _hideLoading('graphql');
-      _displayGraphQLResults(products, query);
+      _displayGraphQLResults(response);
       _updatePerformanceMetrics();
     } catch (e) {
       _hideLoading('graphql');
-      _displayError('graphql', 'Error cargando con GraphQL: \$e');
+      _displayError('graphql', 'Error cargando con GraphQL: $e');
     }
   }
 
-  void compareAPIs() async {
-    querySelector('#performance-metrics')?.innerHtml = '''
-      <div style="text-align: center; padding: 1rem; color: #667eea;">
-        <p>Ejecutando comparación simultánea...</p>
-      </div>
-    ''';
+  Future<void> compareAPIs() async {
+    querySelector('#performance-metrics')?.text = 'Ejecutando comparación simultánea...';
     
-    // Load both APIs simultaneously for comparison
-    await Future.wait([
-      loadRestData(),
-      loadGraphQLData(),
+    final startTime = DateTime.now().millisecondsSinceEpoch;
+    
+    // Execute both API calls in parallel for fair timing comparison
+    final results = await Future.wait([
+      _loadRestDataForComparison(),
+      _loadGraphQLDataForComparison(),
     ]);
+    
+    final endTime = DateTime.now().millisecondsSinceEpoch;
+    print('Total parallel execution time: ${endTime - startTime}ms');
     
     _displayComparisonAnalysis();
   }
 
-  void _displayRestResults(List<Product> products) {
-    final resultsHtml = StringBuffer();
-    resultsHtml.write('''
-      <div style="margin-bottom: 1rem; padding: 1rem; background: #e8f4fd; border-radius: 8px;">
-        <h4 style="margin: 0; color: #1976d2;">REST API Response</h4>
-        <p style="margin: 0.5rem 0; font-size: 0.9rem;">
-          <strong>Endpoint:</strong> GET /products<br>
-          <strong>Características:</strong> Obtiene todos los campos de todos los productos
-        </p>
-      </div>
-    ''');
+  Future<RestResponse> _loadRestDataForComparison() async {
+    _showLoading('rest');
+    final startTime = DateTime.now().millisecondsSinceEpoch;
     
-    for (var product in products.take(5)) {
-      resultsHtml.write('''
-        <div class="product-card">
-          <h4>\${product.title}</h4>
-          <div class="price">\$\${product.price.toStringAsFixed(2)}</div>
-          <div class="category">\${product.category}</div>
-          <p style="font-size: 0.9rem; color: #666; margin-top: 0.5rem;">
-            \${product.description.length > 100 ? product.description.substring(0, 100) + '...' : product.description}
-          </p>
-          <div style="font-size: 0.8rem; color: #999; margin-top: 0.5rem;">
-            <strong>Imagen:</strong> \${product.image.length > 50 ? product.image.substring(0, 50) + '...' : product.image}
-          </div>
-        </div>
-      ''');
+    try {
+      final response = await restService.getProducts();
+      final endTime = DateTime.now().millisecondsSinceEpoch;
+      
+      lastRestResponse = response;
+      performanceMetrics['restResponseTime'] = endTime - startTime;
+      performanceMetrics['restDataSize'] = response.responseSize;
+      
+      _hideLoading('rest');
+      _displayRestResults(response);
+      return response;
+    } catch (e) {
+      _hideLoading('rest');
+      _displayError('rest', 'Error cargando con REST API: $e');
+      rethrow;
     }
-    
-    resultsHtml.write('''
-      <div style="text-align: center; margin-top: 1rem; color: #666;">
-        <p>Mostrando 5 de \${products.length} productos</p>
-        <p style="font-size: 0.8rem;">REST API retorna TODOS los campos para TODOS los productos</p>
-      </div>
-    ''');
-    
-    querySelector('#rest-results')?.innerHtml = resultsHtml.toString();
   }
 
-  void _displayGraphQLResults(List<Product> products, String query) {
-    final resultsHtml = StringBuffer();
-    resultsHtml.write('''
-      <div style="margin-bottom: 1rem; padding: 1rem; background: #f3e5f5; border-radius: 8px;">
-        <h4 style="margin: 0; color: #7b1fa2;">GraphQL Query</h4>
-        <pre style="font-size: 0.8rem; background: #fff; padding: 0.5rem; border-radius: 4px; overflow-x: auto;">\$query</pre>
-        <p style="margin: 0.5rem 0; font-size: 0.9rem;">
-          <strong>Características:</strong> Solo obtiene los campos solicitados (id, title, price, category)
-        </p>
-      </div>
-    ''');
+  Future<GraphQLResponse> _loadGraphQLDataForComparison() async {
+    _showLoading('graphql');
+    final startTime = DateTime.now().millisecondsSinceEpoch;
     
-    for (var product in products.take(5)) {
-      resultsHtml.write('''
-        <div class="product-card">
-          <h4>\${product.title}</h4>
-          <div class="price">\$\${product.price.toStringAsFixed(2)}</div>
-          <div class="category">\${product.category}</div>
-          <div style="font-size: 0.8rem; color: #7b1fa2; margin-top: 0.5rem;">
-            ✓ Solo campos solicitados: ID, Título, Precio, Categoría
-          </div>
-          <div style="font-size: 0.8rem; color: #999; margin-top: 0.25rem;">
-            ✗ Descripción e imagen no solicitadas (ahorro de datos)
-          </div>
-        </div>
-      ''');
+    try {
+      final query = graphqlService.generateQuery(['id', 'title', 'description']);
+      final response = await graphqlService.getProductsWithQuery(query);
+      final endTime = DateTime.now().millisecondsSinceEpoch;
+      
+      lastGraphQLResponse = response;
+      performanceMetrics['graphqlResponseTime'] = endTime - startTime;
+      performanceMetrics['graphqlDataSize'] = response.responseSize;
+      
+      _hideLoading('graphql');
+      _displayGraphQLResults(response);
+      return response;
+    } catch (e) {
+      _hideLoading('graphql');
+      _displayError('graphql', 'Error cargando con GraphQL: $e');
+      rethrow;
+    }
+  }
+
+  void _displayRestResults(RestResponse response) {
+    final element = querySelector('#rest-results');
+    if (element == null) return;
+    
+    element.children.clear();
+    
+    // Header
+    final header = DivElement()
+      ..style.marginBottom = '1rem'
+      ..style.padding = '1rem'
+      ..style.background = '#e8f4fd'
+      ..style.borderRadius = '8px';
+    
+    final headerTitle = HeadingElement.h4()
+      ..text = 'REST API Response'
+      ..style.margin = '0'
+      ..style.color = '#1976d2';
+    
+    final headerInfo = ParagraphElement()
+      ..text = 'Endpoint: GET /products\nCaracterísticas: Obtiene todos los campos de todos los productos'
+      ..style.margin = '0.5rem 0'
+      ..style.fontSize = '0.9rem'
+      ..style.whiteSpace = 'pre-line';
+    
+    header.children.addAll([headerTitle, headerInfo]);
+    element.children.add(header);
+    
+    // Products
+    for (var product in response.products.take(5)) {
+      final productCard = DivElement()
+        ..className = 'product-card';
+      
+      final title = HeadingElement.h4()
+        ..text = product.title;
+      
+      final price = DivElement()
+        ..className = 'price'
+        ..text = '\$${product.price.toStringAsFixed(2)}';
+      
+      final category = DivElement()
+        ..className = 'category'
+        ..text = product.category;
+      
+      final description = ParagraphElement()
+        ..text = product.description.length > 100 
+            ? '${product.description.substring(0, 100)}...' 
+            : product.description
+        ..style.fontSize = '0.9rem'
+        ..style.color = '#666'
+        ..style.marginTop = '0.5rem';
+      
+      final imageInfo = DivElement()
+        ..text = 'Imagen: ${product.image.length > 50 ? "${product.image.substring(0, 50)}..." : product.image}'
+        ..style.fontSize = '0.8rem'
+        ..style.color = '#999'
+        ..style.marginTop = '0.5rem';
+      
+      productCard.children.addAll([title, price, category, description, imageInfo]);
+      element.children.add(productCard);
     }
     
-    resultsHtml.write('''
-      <div style="text-align: center; margin-top: 1rem; color: #666;">
-        <p>Mostrando 5 de \${products.length} productos</p>
-        <p style="font-size: 0.8rem;">GraphQL permite seleccionar EXACTAMENTE los campos necesarios</p>
-      </div>
-    ''');
+    // Footer
+    final footer = DivElement()
+      ..text = 'Mostrando 5 de ${response.products.length} productos\nREST API retorna TODOS los campos para TODOS los productos'
+      ..style.textAlign = 'center'
+      ..style.marginTop = '1rem'
+      ..style.color = '#666'
+      ..style.fontSize = '0.8rem'
+      ..style.whiteSpace = 'pre-line';
     
-    querySelector('#graphql-results')?.innerHtml = resultsHtml.toString();
+    element.children.add(footer);
+  }
+
+  void _displayGraphQLResults(GraphQLResponse response) {
+    final element = querySelector('#graphql-results');
+    if (element == null) return;
+    
+    element.children.clear();
+    
+    // Header
+    final header = DivElement()
+      ..style.marginBottom = '1rem'
+      ..style.padding = '1rem'
+      ..style.background = response.isGraphQL ? '#f3e5f5' : '#fff3e0'
+      ..style.borderRadius = '8px';
+    
+    final headerTitle = HeadingElement.h4()
+      ..text = response.isGraphQL ? 'GraphQL Response' : 'GraphQL Fallback to REST'
+      ..style.margin = '0'
+      ..style.color = response.isGraphQL ? '#7b1fa2' : '#f57c00';
+    
+    final queryPre = PreElement()
+      ..text = response.usedQuery
+      ..style.fontSize = '0.8rem'
+      ..style.background = '#fff'
+      ..style.padding = '0.5rem'
+      ..style.borderRadius = '4px'
+      ..style.overflowX = 'auto';
+    
+    final headerInfo = ParagraphElement()
+      ..text = response.isGraphQL 
+          ? 'Fuente: ${response.endpoint}\nCaracterísticas: Solo obtiene los campos solicitados'
+          : 'Fuente: ${response.endpoint}\nNota: GraphQL no disponible, usando REST como fallback'
+      ..style.margin = '0.5rem 0'
+      ..style.fontSize = '0.9rem'
+      ..style.whiteSpace = 'pre-line';
+    
+    header.children.addAll([headerTitle, queryPre, headerInfo]);
+    element.children.add(header);
+    
+    // Products
+    for (var product in response.products.take(5)) {
+      final productCard = DivElement()
+        ..className = 'product-card';
+      
+      final title = HeadingElement.h4()
+        ..text = product.title;
+      
+      final price = DivElement()
+        ..className = 'price'
+        ..text = '\$${product.price.toStringAsFixed(2)}';
+      
+      final category = DivElement()
+        ..className = 'category'
+        ..text = product.category;
+      
+      final benefit = DivElement()
+        ..text = response.isGraphQL 
+            ? '✓ GraphQL real: Solo campos solicitados (id, title, description)'
+            : '⚠ Fallback: Todos los campos (igual que REST)'
+        ..style.fontSize = '0.8rem'
+        ..style.color = response.isGraphQL ? '#7b1fa2' : '#f57c00'
+        ..style.marginTop = '0.5rem';
+      
+      productCard.children.addAll([title, price, category, benefit]);
+      element.children.add(productCard);
+    }
+    
+    // Footer
+    final footer = DivElement()
+      ..text = 'Mostrando 5 de ${response.products.length} productos\n${response.isGraphQL ? "GraphQL permite seleccionar EXACTAMENTE los campos necesarios" : "Usando REST como fallback - mismo uso de datos que REST"}'
+      ..style.textAlign = 'center'
+      ..style.marginTop = '1rem'
+      ..style.color = '#666'
+      ..style.fontSize = '0.8rem'
+      ..style.whiteSpace = 'pre-line';
+    
+    element.children.add(footer);
   }
 
   void _displayComparisonAnalysis() {
+    final element = querySelector('#performance-metrics');
+    if (element == null) return;
+    
+    element.children.clear();
+    
     final restTime = performanceMetrics['restResponseTime']!;
     final graphqlTime = performanceMetrics['graphqlResponseTime']!;
     final restSize = performanceMetrics['restDataSize']!;
@@ -185,49 +329,77 @@ class ApiComparisonDemo {
     
     final timeDifference = (restTime - graphqlTime).abs();
     final sizeDifference = (restSize - graphqlSize).abs();
+    final sizePercent = restSize > 0 ? ((sizeDifference / restSize) * 100).toStringAsFixed(1) : '0';
     
-    querySelector('#performance-metrics')?.innerHtml = '''
-      <div class="metric">
-        <strong>Tiempo de Respuesta REST:</strong>
-        <span>\${restTime}ms</span>
-      </div>
-      <div class="metric">
-        <strong>Tiempo de Respuesta GraphQL:</strong>
-        <span>\${graphqlTime}ms</span>
-      </div>
-      <div class="metric">
-        <strong>Diferencia de Tiempo:</strong>
-        <span>\${timeDifference}ms (\${restTime > graphqlTime ? 'GraphQL más rápido' : 'REST más rápido'})</span>
-      </div>
-      <div class="metric">
-        <strong>Tamaño de Datos REST:</strong>
-        <span>~\${restSize} caracteres</span>
-      </div>
-      <div class="metric">
-        <strong>Tamaño de Datos GraphQL:</strong>
-        <span>~\${graphqlSize} caracteres</span>
-      </div>
-      <div class="metric">
-        <strong>Ahorro de Datos:</strong>
-        <span>\${sizeDifference} caracteres (\${((sizeDifference / restSize) * 100).toStringAsFixed(1)}% menos)</span>
-      </div>
+    // Metrics
+    final metrics = [
+      ['Tiempo de Respuesta REST:', '${restTime}ms'],
+      ['Tiempo de Respuesta GraphQL:', '${graphqlTime}ms'],
+      ['Diferencia de Tiempo:', '${timeDifference}ms (${restTime > graphqlTime ? 'GraphQL más rápido' : 'REST más rápido'})'],
+      ['Tamaño de Datos REST:', '$restSize bytes'],
+      ['Tamaño de Datos GraphQL:', '$graphqlSize bytes'],
+      ['Diferencia de Tamaño:', '${sizeDifference} bytes ($sizePercent% ${restSize > graphqlSize ? 'ahorro' : 'incremento'})'],
+    ];
+    
+    for (var metric in metrics) {
+      final metricDiv = DivElement()
+        ..className = 'metric';
       
-      <div style="margin-top: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
-        <h4 style="margin: 0 0 1rem 0; color: #333;">Análisis de Resultados:</h4>
-        <ul style="margin: 0; padding-left: 1.5rem; color: #666;">
-          <li><strong>REST API:</strong> Obtiene todos los campos disponibles, mayor transferencia de datos</li>
-          <li><strong>GraphQL:</strong> Solo obtiene campos específicos, menor transferencia de datos</li>
-          <li><strong>Ventaja GraphQL:</strong> Flexibilidad para solicitar exactamente lo que necesitas</li>
-          <li><strong>Ventaja REST:</strong> Simplicidad y caching más directo</li>
-        </ul>
-      </div>
-    ''';
+      final label = Element.tag('strong')
+        ..text = metric[0];
+      
+      final value = SpanElement()
+        ..text = metric[1];
+      
+      metricDiv.children.addAll([label, value]);
+      element.children.add(metricDiv);
+    }
+    
+    // Analysis
+    final analysisDiv = DivElement()
+      ..style.marginTop = '1.5rem'
+      ..style.padding = '1rem'
+      ..style.background = '#f8f9fa'
+      ..style.borderRadius = '8px';
+    
+    final analysisTitle = HeadingElement.h4()
+      ..text = 'Análisis de Resultados:'
+      ..style.margin = '0 0 1rem 0'
+      ..style.color = '#333';
+    
+    final isRealGraphQL = lastGraphQLResponse?.isGraphQL ?? false;
+    
+    final analysisList = UListElement()
+      ..style.margin = '0'
+      ..style.paddingLeft = '1.5rem'
+      ..style.color = '#666';
+    
+    final points = [
+      'REST API: Obtiene todos los campos disponibles, mayor transferencia de datos',
+      isRealGraphQL 
+          ? 'GraphQL: Solo obtiene campos específicos, menor transferencia de datos'
+          : 'GraphQL (Fallback): Usando REST como fallback - misma transferencia que REST',
+      isRealGraphQL 
+          ? 'Ventaja GraphQL: Flexibilidad para solicitar exactamente lo que necesitas'
+          : 'GraphQL no disponible: Demostración usando datos simulados',
+      'Ventaja REST: Simplicidad y caching más directo',
+    ];
+    
+    for (var point in points) {
+      final listItem = LIElement()
+        ..text = point;
+      analysisList.children.add(listItem);
+    }
+    
+    analysisDiv.children.addAll([analysisTitle, analysisList]);
+    element.children.add(analysisDiv);
   }
 
   void clearResults() {
-    querySelector('#rest-results')?.innerHtml = '';
-    querySelector('#graphql-results')?.innerHtml = '';
-    querySelector('#performance-metrics')?.innerHtml = '';
+    querySelector('#rest-results')?.children.clear();
+    querySelector('#graphql-results')?.children.clear();
+    querySelector('#performance-metrics')?.children.clear();
+    
     _displayWelcomeMessage();
     
     performanceMetrics = {
@@ -236,31 +408,35 @@ class ApiComparisonDemo {
       'restDataSize': 0,
       'graphqlDataSize': 0,
     };
+    
+    lastRestResponse = null;
+    lastGraphQLResponse = null;
   }
 
   void _showLoading(String apiType) {
-    querySelector('#\${apiType}-loading')?.classes.remove('hidden');
-    querySelector('#\${apiType}-results')?.innerHtml = '';
+    querySelector('#${apiType}-loading')?.classes.remove('hidden');
+    querySelector('#${apiType}-results')?.children.clear();
   }
 
   void _hideLoading(String apiType) {
-    querySelector('#\${apiType}-loading')?.classes.add('hidden');
+    querySelector('#${apiType}-loading')?.classes.add('hidden');
   }
 
   void _displayError(String apiType, String message) {
-    querySelector('#\${apiType}-results')?.innerHtml = '''
-      <div style="text-align: center; padding: 2rem; color: #d32f2f; background: #ffebee; border-radius: 8px;">
-        <p><strong>Error:</strong></p>
-        <p>\$message</p>
-      </div>
-    ''';
-  }
-
-  int _calculateDataSize(List<Product> products) {
-    // Rough estimation of data size by converting to JSON string length
-    final sample = products.take(5).toList();
-    return sample.fold(0, (sum, product) => 
-      sum + product.toJson().toString().length);
+    final element = querySelector('#${apiType}-results');
+    if (element == null) return;
+    
+    element.children.clear();
+    
+    final errorDiv = DivElement()
+      ..text = 'Error: $message'
+      ..style.textAlign = 'center'
+      ..style.padding = '2rem'
+      ..style.color = '#d32f2f'
+      ..style.background = '#ffebee'
+      ..style.borderRadius = '8px';
+    
+    element.children.add(errorDiv);
   }
 
   void _updatePerformanceMetrics() {
